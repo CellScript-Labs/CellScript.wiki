@@ -1,6 +1,6 @@
 Small experiments can be compiled as single `.cell` files. Once a contract has more than one source file, dependency, or release target, use a package.
 
-CellScript packages are described by `Cell.toml`. The 0.12 workflow is production-style for local source roots, path dependencies, build/check/doc/fmt flows, lockfile validation, and release policy checks. Registry publishing and remote package workflows are intentionally experimental/fail-closed until a trusted registry path is ready.
+CellScript packages are described by `Cell.toml`. The 0.12 workflow is production-style for local source roots, path dependencies, package build/check/doc/fmt flows, lockfile validation, and release policy checks. Registry publishing and registry dependency resolution are intentionally experimental/fail-closed until a trusted registry path is ready.
 
 ## What You Will Learn
 
@@ -42,7 +42,7 @@ entry = "src/main.cell"
 
 [build]
 target = "riscv64-elf"
-target_profile = "spora"
+target_profile = "ckb"
 out_dir = "build"
 
 [dependencies]
@@ -62,20 +62,23 @@ Useful flags:
 ```bash
 cellc build --target riscv64-asm
 cellc build --target riscv64-elf
-cellc build --target-profile spora
 cellc build --target-profile ckb
 cellc build --production
 cellc build --json
 ```
 
-`build` reads `Cell.toml`, compiles the package entry, and writes the artifact plus metadata sidecar under the configured output directory.
+`build` reads `Cell.toml`, compiles the current package entry, and writes the artifact plus metadata sidecar under the configured output directory. For a one-off source file, use the top-level compiler form instead:
+
+```bash
+cellc path/to/file.cell
+```
 
 ## Check Without Writing Artifacts
 
 ```bash
 cellc check
 cellc check --all-targets
-cellc check --target-profile portable-cell
+cellc check --target-profile ckb
 cellc check --production
 cellc check --deny-runtime-obligations
 cellc check --json
@@ -105,11 +108,11 @@ Generated docs summarize modules, actions, resources, receipts, locks, lifecycle
 When a package is ready for review, ask the compiler for the facts it already knows. These commands are useful when reviewing a package boundary or preparing release evidence:
 
 ```bash
-cellc metadata . --target riscv64-elf --target-profile spora -o build/main.metadata.json
-cellc constraints . --target riscv64-elf --target-profile spora -o build/main.constraints.json
-cellc abi . --target-profile spora
-cellc scheduler-plan . --target-profile spora --json
-cellc opt-report . --target riscv64-elf --target-profile spora --json
+cellc metadata . --target riscv64-elf --target-profile ckb -o build/main.metadata.json
+cellc constraints . --target riscv64-elf --target-profile ckb -o build/main.constraints.json
+cellc abi . --target-profile ckb
+cellc scheduler-plan . --target-profile ckb --json
+cellc opt-report . --target riscv64-elf --target-profile ckb --json
 ```
 
 For CKB-specific builder and deployment review:
@@ -122,7 +125,7 @@ cellc ckb-hash --file build/main.elf
 cellc verify-artifact build/main.elf --expect-target-profile ckb --verify-sources --production
 ```
 
-`metadata` and `constraints` expose the compiler-side production contract. They do not replace chain acceptance reports, builder-generated transactions, occupied-capacity evidence, or Spora/CKB production gates.
+`metadata` and `constraints` expose the compiler-side production contract. They do not replace chain acceptance reports, builder-generated transactions, occupied-capacity evidence, or CKB production gates.
 
 ## Local Dependencies
 
@@ -132,13 +135,25 @@ Add a local dependency:
 cellc add my_lib --path ../my_lib
 ```
 
+`add --path` records the dependency in `Cell.toml`. To resolve the dependency graph and write `Cell.lock`, run:
+
+```bash
+cellc install
+```
+
+You can also add and lock a local dependency in one command:
+
+```bash
+cellc install my_lib --path ../my_lib
+```
+
 Remove it:
 
 ```bash
 cellc remove my_lib
 ```
 
-The lockfile is updated so stale path dependencies can be detected.
+`install`, `update`, and normal dependency removal refresh the lockfile so direct and transitive local path dependencies stay consistent.
 
 ## Package Information
 
@@ -149,8 +164,8 @@ cellc info --json
 
 ## Experimental Commands
 
-The CLI contains command entries for future package workflows such as publish, update, login, install, run, and repl. Treat these as future-facing commands until they report a completed, supported path in your current build.
+Registry publishing, registry package installation, `login`, `run`, and `repl` remain experimental/future-facing. Local `install --path` and `update` are supported as lockfile helpers for local path dependency workflows.
 
 ## Next
 
-With a repeatable package workflow in place, continue with [Spora and CKB Target Profiles](Tutorial-05-Spora-and-CKB-Target-Profiles).
+With a repeatable package workflow in place, continue with [CKB Target Profiles](Tutorial-05-CKB-Target-Profiles.md).
