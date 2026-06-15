@@ -111,11 +111,15 @@ You do not need to memorize the whole sidecar. Start with these fields:
 - `schema`
 - `runtime`
 - `verifier_obligations`
+- `runtime.proof_plan`
+- `runtime.proof_plan_soundness`
+- `runtime.builder_assumptions`
 - `constraints`
 - `runtime_error_registry`
 - `constraints.artifact`
 - `constraints.entry_abi`
 - `constraints.ckb.capacity_evidence_contract`
+- `constraints.ckb.declared_capacity_floors`
 - `constraints.ckb.hash_type_policy`
 - `constraints.ckb.dep_group_manifest`
 - `scheduler`
@@ -127,6 +131,40 @@ When reviewing a contract, ask simple questions first:
 - which Cells are consumed or created;
 - which runtime obligations remain;
 - which CKB profile assumptions are recorded.
+
+## v0.16 Assurance Checks
+
+CellScript 0.16 adds a checked assurance layer over ProofPlan metadata:
+
+```bash
+cellc explain-proof src/main.cell --json
+cellc explain-assumptions src/main.cell --json
+cellc validate-tx --against build/main.elf.meta.json tx.json --json
+```
+
+`runtime.proof_plan_soundness` tells you whether verifier obligations and
+ProofPlan records agree. `--primitive-strict=0.16` rejects metadata-only or
+runtime-required ProofPlan gaps.
+
+`runtime.builder_assumptions` is the machine-readable contract for transaction
+builders. `validate-tx` checks a transaction JSON shape against that contract
+and requires schema-bound evidence objects for non-structural assumptions
+before signing. This is still pre-chain evidence: dry-run, capacity, cycles, and
+commit checks remain required for production claims.
+
+Additional 0.16 reports are available for audit and deployment workflows:
+
+```bash
+cellc solve-tx src/main.cell --json   # emits a template, not a final transaction
+cellc deploy-plan src/main.cell --json
+cellc proof-diff old.meta.json new.meta.json --json
+cellc audit-bundle src/main.cell --output target/audit
+```
+
+`proof-diff` reports added, removed, and changed ProofPlan records. For changed
+records, `changed_records[].fields` names the exact trigger, scope, reads,
+coverage, group cardinality, builder assumption, codegen coverage, or
+on-chain-check field that changed.
 
 ## Suggested Compiler CI Gate
 
@@ -150,6 +188,42 @@ cellc verify-artifact build/main.elf --expect-target-profile ckb --verify-source
 These gates are suitable for a compiler/package CI loop. They are not enough for
 a release claim that says a contract is production-ready on a chain.
 
+## Syntax-Combination Preflight
+
+Syntax and lowering bugs can pass ordinary example compilation when the risky
+shape is hidden in an uncommon combination. The reusable syntax-combination
+audit exists to catch those bugs before chain evidence is generated:
+
+```bash
+./scripts/cellscript_syntax_combo_audit.sh quick
+./scripts/cellscript_syntax_combo_audit.sh ci
+```
+
+The syntax-combination audit is a release acceptance preflight. It exercises
+parser, formatter, type checking, lowering, metadata, codegen, and negative
+obsolete-syntax oracles with compact reports under
+`target/syntax-combo-audit/`.
+
+For CellScript releases, `quick` is part of the pre-push gate and `ci` runs
+before builder-backed CKB acceptance. A direct CKB acceptance run does not
+replace this preflight because it only proves selected concrete transactions.
+
+## Unified Gate Entry Points
+
+For repository work, use the unified gate wrapper instead of hand-picking
+component scripts:
+
+```bash
+./scripts/cellscript_gate.sh dev
+./scripts/cellscript_gate.sh ci
+./scripts/cellscript_gate.sh backend
+./scripts/cellscript_gate.sh release
+```
+
+`dev` is the local fast path. `ci` is the pull-request gate. `backend` is for
+IR/codegen/RISC-V changes. `release` is the production CKB evidence gate. See
+`docs/CELLSCRIPT_GATE_POLICY.md` for the exact command contract.
+
 ## CKB Release Evidence Gate
 
 When you are ready to make a CKB production claim, move from compiler evidence
@@ -157,29 +231,53 @@ to chain evidence. Run the CKB acceptance gate from the CellScript repository
 root:
 
 ```bash
-./scripts/ckb_cellscript_acceptance.sh --production
-python3 scripts/validate_ckb_cellscript_production_evidence.py \
-  target/ckb-cellscript-acceptance/<run>/ckb-cellscript-acceptance-report.json
+./scripts/cellscript_gate.sh release
 ```
 
-The CKB validator requires strict bundled-example coverage, scoped action and
-lock compile coverage, builder-backed action runs, builder-backed lock
-valid-spend and invalid-spend matrices, valid transaction dry-runs, committed
-valid transactions, malformed rejection, measured cycles, consensus-serialized
-transaction size, occupied-capacity evidence, no under-capacity outputs, bundled
-example deployment, and a passed final production hardening gate.
+For pre-push checks, the development gate runs the compiler checks, strict
+backend quick audit, syntax-combination quick audit, and diff checks:
 
-The production gate compiles `examples/acceptance/*.cell` when present. Those
-files intentionally retain scheduler and effect-profile metadata while
-`examples/*.cell` and `examples/business/*.cell` remain the cleaner business
-reading surface.
+```bash
+./scripts/cellscript_gate.sh dev
+```
+
+If you specifically need the old compile-only production acceptance pass,
+`./scripts/cellscript_ckb_release_gate.sh quick` remains supported and delegates
+to `./scripts/cellscript_gate.sh release-quick`. The legacy
+`./scripts/cellscript_ckb_release_gate.sh full` command is also supported as a
+compatibility wrapper for `./scripts/cellscript_gate.sh release`. The production
+mode is the release-facing gate because it first runs compiler and
+backend-contract evidence, then runs builder-backed local CKB transactions and
+stateful scenario/action coverage.
+
+The CKB validator records primitive-strict original bundled-example coverage,
+including strict v0.16 PP0150 fail-closed records, then requires scoped action
+and lock compile coverage, builder-backed action runs, source-bound acceptance
+provenance, builder-backed lock valid-spend and invalid-spend matrices, valid
+transaction dry-runs, committed valid transactions, malformed rejection,
+measured cycles, consensus-serialized transaction size, occupied-capacity
+evidence, no under-capacity outputs, bundled example deployment, and a passed
+final production hardening gate. Fail-closed PP0150 records are evidence of a
+strict boundary, not deployable production acceptance.
+
+The report must explicitly record a passed final production hardening gate and
+source provenance for the repository commit, tracked source file list, tracked
+source hash, acceptance runner hash, and evidence validator hash.
+
+The production gate compiles the seven checked-in top-level
+`examples/*.cell` bundled examples directly. Those files are the single
+canonical business source and the cleaner reading surface; there are no
+checked-in `examples/business` or `examples/acceptance` mirrors. Acceptance-only
+profile/effect/scheduler metadata belongs in runner configuration or generated
+files under `target/`.
 
 Lock behavior coverage is machine-readable through
 `lock_acceptance_scope.onchain_lock_spend_matrix_scope`; each listed lock must
 have both valid-spend and invalid-spend evidence.
 
-`examples/registry.cell` is a bounded-collection language example covered by
-compiler/tooling tests, not by the bundled CKB production matrix.
+`examples/registry.cell` and every checked-in `examples/language/*.cell` file
+are non-production language examples covered by compiler/tooling tests, not by
+the bundled CKB production matrix.
 
 `--compile-only` and bounded diagnostic runs can help development, but they are
 not external production release evidence.
@@ -187,4 +285,4 @@ not external production release evidence.
 ## Next
 
 Once the verification boundary is clear, continue with
-[LSP and Tooling](https://github.com/tsukifune-kosei/CellScript/wiki/Tutorial-07-LSP-and-Tooling).
+[LSP and Tooling](https://github.com/a19q3/CellScript/wiki/Tutorial-07-LSP-and-Tooling).

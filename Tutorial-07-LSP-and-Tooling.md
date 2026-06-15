@@ -1,10 +1,10 @@
 You can write CellScript with any text editor and the `cellc` CLI. The LSP and
-VS Code extension make that loop shorter. Parse errors, type errors, lifecycle
-mistakes, symbols, hovers, formatting, and compiler-backed reports can show up
-while you work instead of after a long command sequence.
+VS Code extension make that loop shorter. Parse errors, type errors,
+flow mistakes, symbols, hovers, formatting, and compiler-backed reports
+can show up while you work instead of after a long command sequence.
 
 The useful thing to remember is that editor feedback is not a separate language
-implementation. It is tied to the same parser, type checker, lifecycle checks,
+implementation. It is tied to the same parser, type checker, state-transition checks,
 and lowering metadata used by `cellc`.
 
 ## What You Will Learn
@@ -20,10 +20,11 @@ and lowering metadata used by `cellc`.
 The LSP implementation supports the editor features you expect while writing a
 contract:
 
-- diagnostics for parse, type, lifecycle, and lowering errors;
-- hover information for actions, receipts, fields, local variables, lifecycle
+- diagnostics for parse, type, flow, and lowering errors;
+- hover information for actions, receipts, fields, local variables, flow
   states, and lowering metadata;
-- keyword, type, symbol, field, and local completions;
+- keyword, type, symbol, field, local, enum variant, and qualified flow
+  state completions such as `Ticket::Active`;
 - go-to-definition;
 - find-references;
 - workspace rename with identifier-boundary checks;
@@ -69,7 +70,7 @@ Useful settings:
 | Setting | Purpose |
 |---|---|
 | `cellscript.compilerPath` | Path to the `cellc` binary used for LSP and CLI-backed commands. |
-| `cellscript.useCargoRunFallback` | Use `cargo run -q -p cellscript --` from a workspace when `cellc` is unavailable. |
+| `cellscript.useCargoRunFallback` | Use `cargo run -q -p cellscript --` from a trusted workspace when `cellc` is unavailable. |
 | `cellscript.target` | Compiler target for command-backed reports: `riscv64-asm` or `riscv64-elf`. |
 | `cellscript.commandTimeoutMs` | Timeout for compiler-backed commands. |
 
@@ -93,6 +94,9 @@ cellc metadata . --target riscv64-elf --target-profile ckb -o /tmp/metadata.json
 cellc build --target riscv64-elf --target-profile ckb --json
 cellc verify-artifact build/main.elf --verify-sources --expect-target-profile ckb
 ```
+
+Run these from a package directory that contains `Cell.toml`. The `.` argument
+refers to the current package; for a single file, pass the file path instead.
 
 For CKB admission, keep the profile visible:
 
@@ -165,4 +169,4 @@ current build explicitly reports them as completed and supported.
 ## Next
 
 With the tooling loop in place, continue with
-[Bundled Example Contracts](https://github.com/tsukifune-kosei/CellScript/wiki/Tutorial-08-Bundled-Example-Contracts).
+[Bundled Example Contracts](https://github.com/a19q3/CellScript/wiki/Tutorial-08-Bundled-Example-Contracts).
